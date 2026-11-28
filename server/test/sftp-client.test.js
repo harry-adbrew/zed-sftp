@@ -198,3 +198,46 @@ test("does not reconnect for an SFTP operation error", async () => {
   assert.equal(connectCount, 1);
   assert.equal(endCount, 0);
 });
+
+test("batch sync stages every upload before renaming any into place", async () => {
+  const { client, transport } = createClient();
+  const calls = [];
+  transport.connect = async () => {};
+  transport.mkdir = async (dir) => calls.push(`mkdir ${dir}`);
+  transport.put = async (local, remote) => calls.push(`put ${remote}`);
+  transport.posixRename = async (from, to) => calls.push(`rename ${to}`);
+  transport.delete = async (remote) => {
+    if (remote === "/remote/olddir") throw new Error("is a directory");
+    calls.push(`delete ${remote}`);
+  };
+  transport.rmdir = async (dir) => calls.push(`rmdir ${dir}`);
+
+  await client.syncBatch(["/workspace/a.py", "/workspace/b.yml"], ["/workspace/gone.py", "/workspace/olddir"]);
+
+  const lastPut = Math.max(...calls.map((call, index) => (call.startsWith("put") ? index : -1)));
+  const firstRename = calls.findIndex((call) => call.startsWith("rename"));
+  assert.ok(lastPut < firstRename, calls.join("\n"));
+  assert.ok(calls.includes("put /remote/a.py.zed-sftp-tmp"));
+  assert.ok(calls.includes("rename /remote/b.yml"));
+  assert.ok(calls.includes("delete /remote/gone.py"));
+  assert.ok(calls.includes("rmdir /remote/olddir"));
+});
+
+test("batch sync removes staged files and renames nothing when an upload fails", async () => {
+  const { client, transport } = createClient();
+  const deleted = [];
+  let renamed = false;
+  transport.connect = async () => {};
+  transport.mkdir = async () => {};
+  transport.put = async (local) => {
+    if (local.endsWith("bad.py")) throw new Error("permission denied");
+  };
+  transport.posixRename = async () => {
+    renamed = true;
+  };
+  transport.delete = async (remote) => deleted.push(remote);
+
+  await assert.rejects(client.syncBatch(["/workspace/ok.py", "/workspace/bad.py"], []), /permission denied/);
+  assert.equal(renamed, false);
+  assert.deepEqual(deleted.sort(), ["/remote/bad.py.zed-sftp-tmp", "/remote/ok.py.zed-sftp-tmp"]);
+});

@@ -35,6 +35,7 @@ var __importStar = (this && this.__importStar) || (function () {
 Object.defineProperty(exports, "__esModule", { value: true });
 const node_1 = require("vscode-languageserver/node");
 const vscode_languageserver_textdocument_1 = require("vscode-languageserver-textdocument");
+const fs = __importStar(require("fs"));
 const path = __importStar(require("path"));
 const sftp_client_1 = require("./sftp-client");
 const config_1 = require("./config");
@@ -56,12 +57,81 @@ let workspaceFolder;
 let configManager;
 let sftpClient;
 let selectedProfile;
+let canWatchFiles = false;
+let watching = false;
 // Keep the active connection and path mappings stable for the duration of a transfer.
 let pending = Promise.resolve();
 function inOrder(operation) {
     const result = pending.then(operation);
     pending = result.then(() => { }, () => { });
     return result;
+}
+// Debounced so a branch switch or pull reaches the server as one staged batch.
+const changes = new Map();
+let flushTimer;
+function queueChange(filePath, kind) {
+    changes.set(filePath, kind);
+    clearTimeout(flushTimer);
+    flushTimer = setTimeout(() => void inOrder(flushChanges), 1000);
+}
+async function flushChanges() {
+    const batch = [...changes];
+    changes.clear();
+    if (!configManager || batch.length === 0) {
+        return;
+    }
+    try {
+        const loaded = await loadSftpClient();
+        if (!loaded) {
+            return;
+        }
+        const { config, client } = loaded;
+        const uploads = [];
+        const deletes = [];
+        for (const [filePath, kind] of batch) {
+            if (!configManager.isInContext(filePath) || configManager.shouldIgnore(filePath) || !configManager.shouldWatch(filePath)) {
+                continue;
+            }
+            if (kind === "delete") {
+                if (config.watcher?.autoDelete)
+                    deletes.push(filePath);
+            }
+            else if (fs.statSync(filePath, { throwIfNoEntry: false })?.isFile()) {
+                uploads.push(filePath);
+            }
+        }
+        const total = uploads.length + deletes.length;
+        if (total === 0) {
+            return;
+        }
+        try {
+            await client.syncBatch(uploads, deletes);
+        }
+        catch (error) {
+            // Keep failed paths queued so the next change retries them, unless a newer event replaced them.
+            for (const filePath of uploads)
+                if (!changes.has(filePath))
+                    changes.set(filePath, "upload");
+            for (const filePath of deletes)
+                if (!changes.has(filePath))
+                    changes.set(filePath, "delete");
+            connection.console.error(`Sync failed: ${error}`);
+            connection.window.showErrorMessage(`Sync failed: ${error} (${total} files will retry on the next change)`);
+            return;
+        }
+        connection.window.showInformationMessage(total === 1 ? `Synced: ${path.basename(uploads[0] ?? deletes[0])}` : `Synced ${total} files`);
+        const command = config.watcher?.postSyncCommand;
+        if (total > 1 && command) {
+            connection.console.log(`Running post-sync command: ${command}`);
+            const output = await client.runRemoteCommand(command);
+            if (output.trim())
+                connection.console.log(output.trim());
+        }
+    }
+    catch (error) {
+        connection.console.error(`Sync failed: ${error}`);
+        connection.window.showErrorMessage(`Sync failed: ${error}`);
+    }
 }
 async function loadSftpClient() {
     if (!configManager) {
@@ -81,6 +151,7 @@ async function loadSftpClient() {
 }
 connection.onInitialize((params) => {
     workspaceFolder = (0, workspace_1.getWorkspaceFolder)(params);
+    canWatchFiles = params.capabilities.workspace?.didChangeWatchedFiles?.dynamicRegistration === true;
     const result = {
         capabilities: {
             textDocumentSync: {
@@ -111,9 +182,21 @@ connection.onInitialized(async () => {
                 if (config.context) {
                     connection.console.log(`Context path: ${config.context} -> ${configManager.getContextPath()}`);
                 }
-                // Start file watcher if uploadOnSave is enabled
                 if (config.uploadOnSave) {
                     connection.console.log("Upload on save is enabled");
+                }
+                if (config.watcher?.autoUpload) {
+                    if (canWatchFiles) {
+                        // Zed does the watching; config.watcher.files is applied when the batch is flushed.
+                        await connection.client.register(node_1.DidChangeWatchedFilesNotification.type, {
+                            watchers: [{ globPattern: "**/*" }],
+                        });
+                        watching = true;
+                        connection.console.log("File watcher is enabled");
+                    }
+                    else {
+                        connection.console.warn("watcher.autoUpload is set, but the editor does not support file watching");
+                    }
                 }
             }
             else {
@@ -128,9 +211,19 @@ connection.onInitialized(async () => {
         connection.console.error("SFTP requires a local workspace folder, but Zed did not provide one");
     }
 });
+connection.onDidChangeWatchedFiles((params) => {
+    for (const change of params.changes) {
+        queueChange((0, workspace_1.fileUriToPath)(change.uri), change.type === node_1.FileChangeType.Deleted ? "delete" : "upload");
+    }
+});
 // Handle document save
 documents.onDidSave(event => inOrder(async () => {
     if (!configManager) {
+        return;
+    }
+    // The watcher already sees these saves; queueing here too collapses both into one upload.
+    if (watching && configManager.shouldWatch((0, workspace_1.fileUriToPath)(event.document.uri))) {
+        queueChange((0, workspace_1.fileUriToPath)(event.document.uri), "upload");
         return;
     }
     try {

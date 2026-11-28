@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Added
+
+- `watcher.autoUpload` / `watcher.autoDelete`: sync files changed outside Zed saves, such as a `git switch` or `git pull`. Changes are debounced into one batch, uploaded under temporary names, and renamed into place together, so remote auto-reloaders do not rebuild against a half-updated tree.
+- `watcher.files` limits watched paths; `watcher.postSyncCommand` runs a command over SSH after multi-file batches.
+
 ## [0.1.4] - 2026-09-25
 
 ### Changed

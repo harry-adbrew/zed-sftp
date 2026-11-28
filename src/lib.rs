@@ -77,6 +77,22 @@ impl zed::Extension for SftpExtension {
         language_server_id: &zed::LanguageServerId,
         worktree: &zed::Worktree,
     ) -> zed::Result<zed::Command> {
+        // `lsp.sftp-server.binary` in Zed settings overrides the npm server, e.g. to run a local build.
+        let binary = zed::settings::LspSettings::for_worktree(language_server_id.as_ref(), worktree)
+            .ok()
+            .and_then(|settings| settings.binary);
+        if let Some(args) = binary.as_ref().and_then(|binary| binary.arguments.clone()) {
+            let command = match binary.and_then(|binary| binary.path) {
+                Some(path) => path,
+                None => zed::node_binary_path()?,
+            };
+            return Ok(zed::Command {
+                command,
+                args,
+                env: worktree.shell_env(),
+            });
+        }
+
         let server_path = self.server_script_path(language_server_id)?;
 
         Ok(zed::Command {

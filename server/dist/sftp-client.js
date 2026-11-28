@@ -209,6 +209,73 @@ class SftpClient {
             throw new Error(`Failed to upload file: ${error}`);
         }
     }
+    // Stage every upload under a temp name and rename them all at the end, so remote
+    // file watchers see one burst instead of a half-old, half-new tree during big changes.
+    async syncBatch(uploads, deletes) {
+        const files = uploads.flatMap((local) => {
+            const remote = this.configManager.getRemotePath(local);
+            return remote ? [{ local, remote, temp: `${remote}.zed-sftp-tmp` }] : [];
+        });
+        const removals = deletes.flatMap((local) => this.configManager.getRemotePath(local) ?? []);
+        // Recursive mkdir creates ancestors, so only the deepest directories need a call.
+        const dirs = [...new Set(files.map((file) => path.posix.dirname(file.remote)))];
+        const leafDirs = dirs.filter((dir) => !dirs.some((other) => other.startsWith(`${dir}/`)));
+        await this.executeWithReconnect('batch sync', async (client) => {
+            try {
+                // Serial: parallel recursive mkdir races on shared parents.
+                for (const dir of leafDirs) {
+                    await client.mkdir(dir, true);
+                }
+                await this.inParallel(files, (file) => client.put(file.local, file.temp));
+                await this.inParallel(files, (file) => client.posixRename(file.temp, file.remote));
+            }
+            catch (error) {
+                // Temps never written or already renamed are simply not found.
+                await Promise.all(files.map((file) => client.delete(file.temp, true).catch(() => { })));
+                throw error;
+            }
+            // A path that fails as a file is probably a directory; remove those deepest first once emptied.
+            const directories = [];
+            await this.inParallel(removals, (remote) => client.delete(remote, true).catch(() => directories.push(remote)));
+            for (const dir of directories.sort((a, b) => b.length - a.length)) {
+                await client.rmdir(dir).catch((error) => this.connection.console.warn(`Could not delete ${dir}: ${error}`));
+            }
+        });
+        this.connection.console.log(`Synced ${files.length} uploads and ${removals.length} deletes`);
+    }
+    async runRemoteCommand(command) {
+        return this.executeWithReconnect('remote command', (client) => new Promise((resolve, reject) => {
+            client.client.exec(command, (error, stream) => {
+                if (error) {
+                    reject(error);
+                    return;
+                }
+                let output = '';
+                stream.on('data', (data) => (output += data));
+                stream.stderr.on('data', (data) => (output += data));
+                stream.on('close', (code) => code === 0 ? resolve(output) : reject(new Error(`exit ${code}: ${output.trim()}`)));
+            });
+        }));
+    }
+    async inParallel(items, worker) {
+        let next = 0;
+        let failure;
+        // On failure, stop taking new items but let in-flight ones settle, so callers can clean up after them.
+        const run = async () => {
+            while (!failure && next < items.length) {
+                try {
+                    await worker(items[next++]);
+                }
+                catch (error) {
+                    failure ?? (failure = { error });
+                }
+            }
+        };
+        await Promise.all(Array.from({ length: Math.min(this.config.concurrency || 4, items.length) }, run));
+        if (failure) {
+            throw failure.error;
+        }
+    }
     async downloadFile(localPath) {
         try {
             const remotePath = this.configManager.getRemotePath(localPath);

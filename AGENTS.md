@@ -100,6 +100,12 @@ Remote SFTP Server
 - Solution: Use LSP's standard `textDocument/didSave` events
 - Why it works: LSP is core to Zed, `didSave` events are universal
 
+**Watcher (`watcher.autoUpload`)**
+- Registers `workspace/didChangeWatchedFiles` with Zed, so git checkouts and external edits are seen, not just saves
+- `index.ts` debounces changes for 1s into one batch; saves join the same queue while watching
+- `SftpClient.syncBatch()` uploads to `<file>.zed-sftp-tmp`, then renames all into place, so remote auto-reloaders see one burst
+- `watcher.postSyncCommand` runs over SSH after batches of more than one file
+
 **Context Path Feature**
 - Maps a workspace subdirectory as the sync root
 - Example: `"context": "site/wp-content/"` syncs only that subdirectory
@@ -288,7 +294,7 @@ The Rust extension asks npm for the latest `zed-sftp-server`, installs it with `
 - `ssh2-sftp-client` ^11.0.0 - Production SFTP client (same as vscode-sftp)
 - `vscode-languageserver` ^9.0.1 - LSP server implementation
 - `minimatch` ^10.0.1 - Glob pattern matching for ignore rules
-- `chokidar` ^4.0.3 - File watcher (not currently used, for future)
+- `chokidar` ^4.0.3 - Not used; the watcher relies on LSP `workspace/didChangeWatchedFiles` from Zed
 
 ## Code Patterns
 
@@ -395,12 +401,10 @@ Modify these methods to change path behavior globally.
 - No remote file explorer (needs Zed UI API)
 - No diff with remote (needs Zed diff API)
 - FTP/FTPS not implemented (only SFTP)
-- File watching only on save (no background watcher)
 
 **Architecture Allows:**
 - Adding more SFTP operations (easy)
 - Different authentication methods (easy)
 - Protocol support (FTP/FTPS - moderate, needs different library)
-- Background file watching (moderate, chokidar already included)
 - Remote explorer (hard, needs Zed API)
 - Diff view (hard, needs Zed API)
