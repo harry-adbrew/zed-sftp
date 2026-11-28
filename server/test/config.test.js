@@ -118,6 +118,7 @@ test("ignore rules cover directory contents and the loaded config", async (t) =>
   assert.equal(manager.shouldIgnore(path.join(workspace, ".zed", "sftp.json")), true);
   assert.equal(manager.shouldIgnore(path.join(workspace, "node_modules", "package", "index.js")), true);
   assert.equal(manager.shouldIgnore(path.join(workspace, "src", "index.js")), false);
+  assert.equal(manager.shouldIgnore(path.join(workspace, "src", "app", "node_modules")), true);
 });
 
 test("watcher.files limits which changed paths are synced", async (t) => {

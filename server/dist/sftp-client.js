@@ -45,6 +45,10 @@ class SftpClient {
         this.isConnected = false;
         this.connectPromise = null;
         this.reconnectPromise = null;
+        // Skipping an ignored directory skips its whole subtree, so .git and node_modules are never walked.
+        this.uploadFilter = {
+            filter: (localPath) => !this.configManager.shouldIgnore(localPath),
+        };
         this.client = new ssh2_sftp_client_1.default();
         this.config = config;
         this.connection = connection;
@@ -304,7 +308,7 @@ class SftpClient {
                 return;
             }
             // Upload directory recursively
-            await this.executeWithReconnect('folder upload', (client) => client.uploadDir(localFolderPath, remoteFolderPath));
+            await this.executeWithReconnect('folder upload', (client) => client.uploadDir(localFolderPath, remoteFolderPath, this.uploadFilter));
             this.connection.console.log(`Uploaded folder: ${localFolderPath} -> ${remoteFolderPath}`);
         }
         catch (error) {
@@ -338,7 +342,7 @@ class SftpClient {
                 return;
             }
             // Upload directory (this will sync local to remote)
-            await this.executeWithReconnect('folder sync', (client) => client.uploadDir(localFolderPath, remoteFolderPath));
+            await this.executeWithReconnect('folder sync', (client) => client.uploadDir(localFolderPath, remoteFolderPath, this.uploadFilter));
             this.connection.console.log(`Synced folder: ${localFolderPath} -> ${remoteFolderPath}`);
         }
         catch (error) {

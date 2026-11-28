@@ -23,6 +23,7 @@ export declare class SftpClient {
     runRemoteCommand(command: string): Promise<string>;
     private inParallel;
     downloadFile(localPath: string): Promise<void>;
+    private readonly uploadFilter;
     uploadFolder(localFolderPath: string): Promise<void>;
     downloadFolder(localFolderPath: string): Promise<void>;
     syncFolder(localFolderPath: string): Promise<void>;

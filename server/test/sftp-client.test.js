@@ -241,3 +241,39 @@ test("batch sync removes staged files and renames nothing when an upload fails",
   assert.equal(renamed, false);
   assert.deepEqual(deleted.sort(), ["/remote/bad.py.zed-sftp-tmp", "/remote/ok.py.zed-sftp-tmp"]);
 });
+
+test("workspace sync skips ignored paths", async (t) => {
+  const fs = require("node:fs");
+  const os = require("node:os");
+  const { ConfigManager } = require("../dist/config");
+  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "zed-sftp-sync-"));
+  t.after(() => fs.rmSync(workspace, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(workspace, ".zed"));
+  fs.writeFileSync(
+    path.join(workspace, ".zed", "sftp.json"),
+    JSON.stringify({ host: "h", username: "u", password: "p", remotePath: "/remote", ignore: [".env", "*.pem", ".zed", ".DS_Store"] }),
+  );
+  const manager = new ConfigManager(workspace);
+  const config = await manager.loadConfig();
+  const client = new SftpClient(config, { console: { log() {}, warn() {} } }, manager);
+  const transport = client.client;
+  let options;
+  transport.connect = async () => {};
+  transport.uploadDir = async (src, dst, opts) => {
+    options = opts;
+  };
+
+  await client.syncFolder(workspace);
+
+  const allowed = (relative) => options.filter(path.join(workspace, relative));
+  assert.equal(allowed(".git"), false);
+  assert.equal(allowed("node_modules"), false);
+  assert.equal(allowed("src/app/node_modules"), false);
+  assert.equal(allowed(".env"), false);
+  assert.equal(allowed("deploy.pem"), false);
+  assert.equal(allowed("keys/nested/deploy.pem"), false);
+  assert.equal(allowed("src/.DS_Store"), false);
+  assert.equal(allowed(".zed"), false);
+  assert.equal(allowed("src/app/a.py"), true);
+  assert.equal(allowed("dev-compose.yml"), true);
+});

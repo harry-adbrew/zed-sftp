@@ -228,9 +228,11 @@ class ConfigManager {
             }
             const matchesPattern = (0, minimatch_1.minimatch)(relativePath, normalizedPattern, { dot: true });
             const matchesDirectoryContents = (0, minimatch_1.minimatch)(relativePath, `${normalizedPattern}/**`, { dot: true });
-            const matchesNestedDirectory = !normalizedPattern.includes("/") &&
-                (0, minimatch_1.minimatch)(relativePath, `**/${normalizedPattern}/**`, { dot: true });
-            if (matchesPattern || matchesDirectoryContents || matchesNestedDirectory) {
+            // Like .gitignore, a pattern without a slash matches at any depth: the entry itself and its contents.
+            const matchesNested = !normalizedPattern.includes("/") &&
+                ((0, minimatch_1.minimatch)(relativePath, `**/${normalizedPattern}`, { dot: true }) ||
+                    (0, minimatch_1.minimatch)(relativePath, `**/${normalizedPattern}/**`, { dot: true }));
+            if (matchesPattern || matchesDirectoryContents || matchesNested) {
                 return true;
             }
         }

@@ -8,6 +8,12 @@ All notable changes to this project will be documented in this file.
 
 - `watcher.autoUpload` / `watcher.autoDelete`: sync files changed outside Zed saves, such as a `git switch` or `git pull`. Changes are debounced into one batch, uploaded under temporary names, and renamed into place together, so remote auto-reloaders do not rebuild against a half-updated tree.
 - `watcher.files` limits watched paths; `watcher.postSyncCommand` runs a command over SSH after multi-file batches.
+- `lsp.sftp-server.binary` in Zed settings runs a local server build instead of the npm package.
+
+### Fixed
+
+- **Sync Workspace** and **Upload Current Folder** now skip `ignore` patterns. Previously they uploaded everything, including `.git`, `node_modules` and `.env`.
+- Ignore patterns without a slash (such as `*.pyc`, `.DS_Store`, `node_modules`) now match at any depth, as in `.gitignore`. Previously, inside subfolders they matched only the contents of a folder with that name, never a file with that name.
 
 ## [0.1.4] - 2026-09-25
 

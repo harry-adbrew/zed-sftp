@@ -264,11 +264,13 @@ export class ConfigManager {
 
 			const matchesPattern = minimatch(relativePath, normalizedPattern, { dot: true });
 			const matchesDirectoryContents = minimatch(relativePath, `${normalizedPattern}/**`, { dot: true });
-			const matchesNestedDirectory =
+			// Like .gitignore, a pattern without a slash matches at any depth: the entry itself and its contents.
+			const matchesNested =
 				!normalizedPattern.includes("/") &&
-				minimatch(relativePath, `**/${normalizedPattern}/**`, { dot: true });
+				(minimatch(relativePath, `**/${normalizedPattern}`, { dot: true }) ||
+					minimatch(relativePath, `**/${normalizedPattern}/**`, { dot: true }));
 
-			if (matchesPattern || matchesDirectoryContents || matchesNestedDirectory) {
+			if (matchesPattern || matchesDirectoryContents || matchesNested) {
 				return true;
 			}
 		}
