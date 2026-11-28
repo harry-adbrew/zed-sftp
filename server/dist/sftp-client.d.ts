@@ -19,6 +19,9 @@ export declare class SftpClient {
     reconnect(): Promise<void>;
     private resetConnection;
     uploadFile(localPath: string): Promise<void>;
+    syncBatch(uploads: string[], deletes: string[]): Promise<void>;
+    runRemoteCommand(command: string): Promise<string>;
+    private inParallel;
     downloadFile(localPath: string): Promise<void>;
     uploadFolder(localFolderPath: string): Promise<void>;
     downloadFolder(localFolderPath: string): Promise<void>;

@@ -206,7 +206,7 @@ class ConfigManager {
             if (!this.ignorePatterns.includes("node_modules")) {
                 this.ignorePatterns.push("node_modules");
             }
-            const relativeConfigPath = path.relative(this.workspaceFolder, configPath).split(path.sep).join("/");
+            const relativeConfigPath = this.toRelative(configPath);
             if (!this.ignorePatterns.includes(relativeConfigPath)) {
                 this.ignorePatterns.push(relativeConfigPath);
             }
@@ -216,8 +216,11 @@ class ConfigManager {
             throw new Error(`Failed to load SFTP config: ${error}`);
         }
     }
+    toRelative(filePath) {
+        return path.relative(this.workspaceFolder, filePath).split(path.sep).join("/");
+    }
     shouldIgnore(filePath) {
-        const relativePath = path.relative(this.workspaceFolder, filePath).split(path.sep).join("/");
+        const relativePath = this.toRelative(filePath);
         for (const pattern of this.ignorePatterns) {
             const normalizedPattern = pattern.split(path.sep).join("/").replace(/\/+$/, "");
             if (!normalizedPattern) {
@@ -232,6 +235,10 @@ class ConfigManager {
             }
         }
         return false;
+    }
+    shouldWatch(filePath) {
+        const files = this.config?.watcher?.files;
+        return !files || (0, minimatch_1.minimatch)(this.toRelative(filePath), files, { dot: true });
     }
     /**
      * Check if a file is within the context path

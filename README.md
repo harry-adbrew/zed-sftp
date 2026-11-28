@@ -187,6 +187,21 @@ Files outside the `site/wp-content/` directory will be ignored and won't be uplo
 
 Once configured with `"uploadOnSave": true`, files will automatically upload when you save them in Zed.
 
+### Watching for External Changes (branch switches, pulls)
+
+Saves are not the only way files change. A `git switch` or `git pull` can rewrite hundreds of files at once. Enable the watcher to sync those too:
+
+```json
+"watcher": {
+  "files": "**/*",
+  "autoUpload": true,
+  "autoDelete": true,
+  "postSyncCommand": "docker restart api celery"
+}
+```
+
+Zed reports file changes to the language server, which waits until changes stop for one second and sends them as a single batch. Each file is uploaded under a temporary name and all of them are renamed into place at the end, so processes watching the remote tree (dev servers, auto-reloaders) see one burst of changes rather than a half-updated tree. If an upload fails, nothing is renamed, temporary files are removed, and the batch retries on the next change. `postSyncCommand` runs over SSH after any batch of more than one file. `ignore` and `context` still apply; `files` further limits what is watched.
+
 ### Manual Commands
 
 With a project file open, use `editor: toggle code actions` (`Cmd+.` / `Ctrl+.`) and select:
@@ -223,6 +238,10 @@ Zed extensions cannot currently register arbitrary top-level command-palette act
 | `concurrency` | number | `4` | Max concurrent transfers |
 | `connectTimeout` | number | `10000` | Connection timeout (ms) |
 | `keepalive` | number | `0` | SSH keepalive interval in milliseconds (`0` disables keepalives) |
+| `watcher.autoUpload` | boolean | `false` | Sync files changed outside Zed saves (git, other tools) in staged batches |
+| `watcher.autoDelete` | boolean | `false` | Delete remote files when they are deleted locally (requires `autoUpload`) |
+| `watcher.files` | string | all files | Glob, relative to the workspace, limiting which changes are synced |
+| `watcher.postSyncCommand` | string | - | Shell command run on the server after a batch of more than one file |
 
 ## 📚 Documentation
 
@@ -292,7 +311,7 @@ Zed extensions cannot currently register arbitrary top-level command-palette act
 | Remote Explorer | ✅ | ❌ | Planned |
 | Diff with Remote | ✅ | ❌ | Planned |
 | FTP/FTPS | ✅ | ❌ | Planned |
-| File Watcher | ✅ | ⚠️ | Partial (save only) |
+| File Watcher | ✅ | ✅ | Implemented (batched, staged renames) |
 
 ## Alternative Solutions (If This Doesn't Work)
 
@@ -460,7 +479,6 @@ See [DEVELOPMENT.md](DEVELOPMENT.md) for detailed development instructions.
 - [ ] Remote file explorer
 - [ ] Diff with remote files
 - [ ] FTP/FTPS protocol support
-- [ ] File system watcher (beyond save events)
 - [ ] Progress indicators
 - [ ] Conflict resolution
 - [ ] Transfer queue

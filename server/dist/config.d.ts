@@ -28,6 +28,7 @@ export interface SftpConfig {
         files?: string;
         autoUpload?: boolean;
         autoDelete?: boolean;
+        postSyncCommand?: string;
     };
     profiles?: {
         [key: string]: Partial<SftpConfig>;
@@ -42,7 +43,9 @@ export declare class ConfigManager {
     private contextPath;
     constructor(workspaceFolder: string);
     loadConfig(selectedProfile?: string): Promise<SftpConfig | null>;
+    private toRelative;
     shouldIgnore(filePath: string): boolean;
+    shouldWatch(filePath: string): boolean;
     /**
      * Check if a file is within the context path
      */

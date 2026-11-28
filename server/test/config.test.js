@@ -119,3 +119,26 @@ test("ignore rules cover directory contents and the loaded config", async (t) =>
   assert.equal(manager.shouldIgnore(path.join(workspace, "node_modules", "package", "index.js")), true);
   assert.equal(manager.shouldIgnore(path.join(workspace, "src", "index.js")), false);
 });
+
+test("watcher.files limits which changed paths are synced", async (t) => {
+  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "zed-sftp-watch-"));
+  t.after(() => fs.rmSync(workspace, { recursive: true, force: true }));
+
+  fs.mkdirSync(path.join(workspace, ".zed"));
+  fs.writeFileSync(
+    path.join(workspace, ".zed", "sftp.json"),
+    JSON.stringify({
+      host: "example.com",
+      username: "deploy",
+      password: "secret",
+      remotePath: "/remote",
+      watcher: { files: "src/**/*", autoUpload: true },
+    }),
+  );
+
+  const manager = new ConfigManager(workspace);
+  await manager.loadConfig();
+
+  assert.equal(manager.shouldWatch(path.join(workspace, "src", "app", "index.js")), true);
+  assert.equal(manager.shouldWatch(path.join(workspace, "dev-compose.yml")), false);
+});

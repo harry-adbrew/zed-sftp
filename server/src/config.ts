@@ -32,6 +32,7 @@ export interface SftpConfig {
 		files?: string;
 		autoUpload?: boolean;
 		autoDelete?: boolean;
+		postSyncCommand?: string; // Runs over SSH after a batch of more than one file
 	};
 	profiles?: {
 		[key: string]: Partial<SftpConfig>;
@@ -237,7 +238,7 @@ export class ConfigManager {
 				this.ignorePatterns.push("node_modules");
 			}
 
-			const relativeConfigPath = path.relative(this.workspaceFolder, configPath).split(path.sep).join("/");
+			const relativeConfigPath = this.toRelative(configPath);
 			if (!this.ignorePatterns.includes(relativeConfigPath)) {
 				this.ignorePatterns.push(relativeConfigPath);
 			}
@@ -248,8 +249,12 @@ export class ConfigManager {
 		}
 	}
 
+	private toRelative(filePath: string): string {
+		return path.relative(this.workspaceFolder, filePath).split(path.sep).join("/");
+	}
+
 	shouldIgnore(filePath: string): boolean {
-		const relativePath = path.relative(this.workspaceFolder, filePath).split(path.sep).join("/");
+		const relativePath = this.toRelative(filePath);
 
 		for (const pattern of this.ignorePatterns) {
 			const normalizedPattern = pattern.split(path.sep).join("/").replace(/\/+$/, "");
@@ -269,6 +274,11 @@ export class ConfigManager {
 		}
 
 		return false;
+	}
+
+	shouldWatch(filePath: string): boolean {
+		const files = this.config?.watcher?.files;
+		return !files || minimatch(this.toRelative(filePath), files, { dot: true });
 	}
 
 	/**
