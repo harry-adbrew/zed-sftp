@@ -243,6 +243,22 @@ Zed extensions cannot currently register arbitrary top-level command-palette act
 | `watcher.files` | string | all files | Glob, relative to the workspace, limiting which changes are synced |
 | `watcher.postSyncCommand` | string | - | Shell command run on the server after a batch of more than one file |
 
+### Running a Local Server Build
+
+By default the extension downloads `zed-sftp-server` from npm. To run your own build instead, point Zed's standard language-server binary setting at it in your Zed `settings.json`:
+
+```json
+"lsp": {
+  "sftp-server": {
+    "binary": {
+      "arguments": ["/path/to/zed-sftp/server/dist/index.js", "--stdio"]
+    }
+  }
+}
+```
+
+`binary.path` is optional and defaults to Zed's bundled Node.js. After rebuilding the server (`cd server && npm run build`), restart the language server.
+
 ## 📚 Documentation
 
 - **[ARCHITECTURE.md](ARCHITECTURE.md)** - How the extension works
